@@ -4,25 +4,36 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.regex.Pattern;
 
 import javax.swing.JButton;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
+import javax.swing.JMenu;
+import javax.swing.JMenuBar;
+import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.RowFilter;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
+import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
 import javax.swing.WindowConstants;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableRowSorter;
 
 public class ProductListFrame extends JFrame {
     private final int userId;
     private final String username;
     private final DefaultTableModel tableModel;
     private final JTable productTable;
+    private final TableRowSorter<DefaultTableModel> tableSorter;
+    private final JTextField searchField;
 
     public ProductListFrame(int userId, String username) {
         this.userId = userId;
@@ -40,10 +51,40 @@ public class ProductListFrame extends JFrame {
             public boolean isCellEditable(int row, int column) {
                 return false;
             }
+
+            @Override
+            public Class<?> getColumnClass(int columnIndex) {
+                return switch (columnIndex) {
+                    case 0, 4 -> Integer.class;
+                    case 3 -> Double.class;
+                    default -> String.class;
+                };
+            }
         };
 
         productTable = new JTable(tableModel);
         productTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        tableSorter = new TableRowSorter<>(tableModel);
+        productTable.setRowSorter(tableSorter);
+
+        // Search filters the table by product id, name, brand, price, or stock.
+        searchField = new JTextField(18);
+        searchField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                filterProducts();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                filterProducts();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                filterProducts();
+            }
+        });
 
         JButton refreshButton = new JButton("Refresh");
         JButton buyButton = new JButton("Buy Now");
@@ -55,9 +96,16 @@ public class ProductListFrame extends JFrame {
         adminButton.addActionListener(e -> new AdminFrame(this).setVisible(true));
         logoutButton.addActionListener(e -> logout());
 
+        setJMenuBar(createMenuBar());
+
         JPanel topPanel = new JPanel(new BorderLayout());
         topPanel.setBorder(new EmptyBorder(12, 12, 8, 12));
         topPanel.add(welcomeLabel, BorderLayout.WEST);
+
+        JPanel searchPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        searchPanel.add(new JLabel("Search:"));
+        searchPanel.add(searchField);
+        topPanel.add(searchPanel, BorderLayout.EAST);
 
         JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
         buttonPanel.setBorder(new EmptyBorder(8, 12, 12, 12));
@@ -74,6 +122,67 @@ public class ProductListFrame extends JFrame {
         add(buttonPanel, BorderLayout.SOUTH);
 
         loadProducts();
+    }
+
+    private JMenuBar createMenuBar() {
+        JMenuBar menuBar = new JMenuBar();
+
+        JMenu fileMenu = new JMenu("File");
+        JMenuItem refreshItem = new JMenuItem("Refresh Products");
+        JMenuItem logoutItem = new JMenuItem("Logout");
+        JMenuItem exitItem = new JMenuItem("Exit");
+
+        refreshItem.addActionListener(e -> loadProducts());
+        logoutItem.addActionListener(e -> logout());
+        exitItem.addActionListener(e -> dispose());
+
+        fileMenu.add(refreshItem);
+        fileMenu.add(logoutItem);
+        fileMenu.addSeparator();
+        fileMenu.add(exitItem);
+
+        JMenu productMenu = new JMenu("Products");
+        JMenuItem buyItem = new JMenuItem("Buy Selected Product");
+        JMenuItem clearSearchItem = new JMenuItem("Clear Search");
+
+        buyItem.addActionListener(e -> buySelectedProduct());
+        clearSearchItem.addActionListener(e -> searchField.setText(""));
+
+        productMenu.add(buyItem);
+        productMenu.add(clearSearchItem);
+
+        JMenu adminMenu = new JMenu("Admin");
+        JMenuItem openAdminItem = new JMenuItem("Open Admin Panel");
+        openAdminItem.addActionListener(e -> new AdminFrame(this).setVisible(true));
+        adminMenu.add(openAdminItem);
+
+        JMenu helpMenu = new JMenu("Help");
+        JMenuItem aboutItem = new JMenuItem("About ElectroBuy");
+        aboutItem.addActionListener(e -> JOptionPane.showMessageDialog(
+            this,
+            "ElectroBuy\nSimple single-purchase electronics buying system.",
+            "About",
+            JOptionPane.INFORMATION_MESSAGE
+        ));
+        helpMenu.add(aboutItem);
+
+        menuBar.add(fileMenu);
+        menuBar.add(productMenu);
+        menuBar.add(adminMenu);
+        menuBar.add(helpMenu);
+
+        return menuBar;
+    }
+
+    private void filterProducts() {
+        String searchText = searchField.getText().trim();
+
+        if (searchText.isEmpty()) {
+            tableSorter.setRowFilter(null);
+            return;
+        }
+
+        tableSorter.setRowFilter(RowFilter.regexFilter("(?i)" + Pattern.quote(searchText)));
     }
 
     public void loadProducts() {
@@ -114,8 +223,9 @@ public class ProductListFrame extends JFrame {
             return;
         }
 
-        int productId = (int) tableModel.getValueAt(selectedRow, 0);
-        String productName = tableModel.getValueAt(selectedRow, 1).toString();
+        int modelRow = productTable.convertRowIndexToModel(selectedRow);
+        int productId = (int) tableModel.getValueAt(modelRow, 0);
+        String productName = tableModel.getValueAt(modelRow, 1).toString();
 
         int confirmation = JOptionPane.showConfirmDialog(
             this,
